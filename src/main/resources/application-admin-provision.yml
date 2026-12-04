@@ -1,0 +1,10 @@
+# Used only by scripts/provision-admin.sh. Starts no web server and exits after one user is created.
+spring:
+  main:
+    web-application-type: none
+
+app:
+  provision:
+    admin:
+      email: ${PROVISION_ADMIN_EMAIL:}
+      password: ${PROVISION_ADMIN_PASSWORD:}

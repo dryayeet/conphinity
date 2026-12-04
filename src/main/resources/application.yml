@@ -1,0 +1,37 @@
+# Conphinity Core Banking - base configuration
+# Secrets come from environment variables. None are committed here.
+
+spring:
+  application:
+    name: conphinity-bank
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/conphinity}
+    username: conphinity_app
+    password: ${DB_APP_PASSWORD}
+  flyway:
+    user: ${FLYWAY_USER}
+    password: ${FLYWAY_PASSWORD}
+    locations: classpath:db/migration
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}                       # base64; must decode to >= 32 bytes
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
+  accounts:
+    # Provisional defaults from the spec ("e.g. 4.00 / 0.00"). Override per environment.
+    savings-interest-rate: ${SAVINGS_INTEREST_RATE:4.00}
+    current-interest-rate: ${CURRENT_INTEREST_RATE:0.00}
+  security:
+    login:
+      max-failed-attempts: 5
+      lockout-minutes: 15
+
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
