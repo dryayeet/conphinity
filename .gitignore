@@ -7,6 +7,9 @@ target/
 *.ear
 hs_err_pid*
 
+#test files
+*.sh
+
 # Node / Angular
 frontend/node_modules/
 frontend/dist/
