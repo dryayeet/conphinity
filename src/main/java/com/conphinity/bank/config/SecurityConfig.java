@@ -62,7 +62,8 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
-                .accessDeniedHandler((req, res, denied) -> res.sendError(HttpServletResponse.SC_FORBIDDEN)))
+                // setStatus, not sendError: sendError re-dispatches to /error, which has no token and answers 401.
+                .accessDeniedHandler((req, res, denied) -> res.setStatus(HttpServletResponse.SC_FORBIDDEN)))
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
