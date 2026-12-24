@@ -17,6 +17,11 @@ spring:
     hibernate:
       ddl-auto: validate
 
+server:
+  # Takes the client IP from X-Forwarded-For, but only when the caller is a private or loopback
+  # address (Tomcat's default internal proxies), so outside clients cannot spoof it.
+  forward-headers-strategy: native
+
 app:
   jwt:
     secret: ${JWT_SECRET}                       # base64; must decode to >= 32 bytes
