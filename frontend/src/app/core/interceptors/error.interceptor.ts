@@ -25,7 +25,7 @@ function messageFor(url: string, err: unknown): string {
   }
   if (err.status === 401) {
     return url.includes('/api/v1/auth/login')
-      ? 'Invalid credentials'
+      ? 'Invalid credentials. Repeated failures pause sign-in for 15 minutes.'
       : 'Your session has ended. Please sign in again.';
   }
   const body = err.error as Partial<ApiError> | null;
