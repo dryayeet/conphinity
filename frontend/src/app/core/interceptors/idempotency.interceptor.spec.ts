@@ -12,6 +12,11 @@ describe('idempotency', () => {
     expect(isUnknownOutcome(new HttpErrorResponse({ status: 503 }))).toBeTrue();
   });
 
+  it('treats a 401 and a 429 as an unknown outcome, because an earlier attempt may have succeeded', () => {
+    expect(isUnknownOutcome(new HttpErrorResponse({ status: 401 }))).toBeTrue();
+    expect(isUnknownOutcome(new HttpErrorResponse({ status: 429 }))).toBeTrue();
+  });
+
   it('treats a 4xx as a definitive rejection', () => {
     expect(isUnknownOutcome(new HttpErrorResponse({ status: 409 }))).toBeFalse();
     expect(isUnknownOutcome(new HttpErrorResponse({ status: 422 }))).toBeFalse();

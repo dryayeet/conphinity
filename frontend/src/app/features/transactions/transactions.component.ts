@@ -1,8 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { BehaviorSubject, Observable, catchError, finalize, of, switchMap } from 'rxjs';
 import { AccountService } from '../../core/services/account.service';
+import { Payment, PendingPaymentStore } from '../../core/services/pending-payment.store';
 import { TokenStore } from '../../core/services/token-store.service';
 import { TransactionService } from '../../core/services/transaction.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -11,7 +13,7 @@ import { MoneyMovementRequest, TransactionResponse, TransferResponse } from '../
 import { LabelPipe, MoneyPipe, formatMoney } from '../../shared/format';
 import { amountWithinBalance } from '../../shared/validators/balance.validator';
 
-type Mode = 'deposit' | 'withdraw' | 'transfer';
+type Mode = Payment['mode'];
 
 const AMOUNT_PATTERN = /^\d{1,15}(\.\d{1,4})?$/;
 const ACCOUNT_NUMBER_PATTERN = /^\d{12}$/;
@@ -19,7 +21,7 @@ const LABELS: Record<Mode, string> = { deposit: 'Deposit', withdraw: 'Withdrawal
 
 @Component({
   selector: 'app-transactions',
-  imports: [ReactiveFormsModule, LabelPipe, MoneyPipe],
+  imports: [ReactiveFormsModule, RouterLink, LabelPipe, MoneyPipe],
   template: `
     <h1>Transactions</h1>
 
@@ -32,6 +34,27 @@ const LABELS: Record<Mode, string> = { deposit: 'Deposit', withdraw: 'Withdrawal
       <p class="note" role="status">Loading your accounts…</p>
     } @else if (accounts().length === 0) {
       <p class="note">Open an account on the dashboard first.</p>
+    } @else if (unconfirmed()) {
+      @if (pending.current(); as p) {
+        <section class="card narrow" role="alert">
+          <h2>We could not confirm this payment</h2>
+          <p>
+            {{ labels[p.mode] }} of <strong>{{ p.amount | money }}</strong>
+            {{ p.mode === 'deposit' ? 'to' : 'from' }} account <span class="mono">{{ accountNumber(p.accountId) }}</span>
+            @if (p.mode === 'transfer') {
+              to <span class="mono">{{ p.destinationAccountNumber }}</span>
+            }
+          </p>
+          <p class="note">
+            It may or may not have gone through. Trying again is safe: it cannot be recorded twice.
+            Before you discard it, check your <a [routerLink]="['/accounts', p.accountId, 'statement']">statement</a>.
+          </p>
+          <div class="actions">
+            <button type="button" class="secondary" (click)="discard(p)">Discard</button>
+            <button type="button" (click)="send(p)">Try again</button>
+          </div>
+        </section>
+      }
     } @else {
       <section class="card narrow">
         <div class="tabs">
@@ -90,6 +113,7 @@ export class TransactionsComponent {
   private readonly accountService = inject(AccountService);
   private readonly txService = inject(TransactionService);
   private readonly toast = inject(ToastService);
+  readonly pending = inject(PendingPaymentStore);
   readonly refresh$ = new BehaviorSubject<void>(undefined);
 
   readonly labels = LABELS;
@@ -118,8 +142,8 @@ export class TransactionsComponent {
   readonly mode = signal<Mode>('deposit');
   readonly submitting = signal(false);
 
-  /** One key per submission. Kept across retries after an unknown outcome, cleared otherwise. */
-  private pendingKey: string | null = null;
+  /** Blocks the form until the payment is confirmed, rejected, or discarded. */
+  readonly unconfirmed = computed(() => this.pending.current() !== null && !this.submitting());
 
   readonly form = this.fb.nonNullable.group({
     accountId: ['', [Validators.required]],
@@ -132,9 +156,6 @@ export class TransactionsComponent {
   });
 
   constructor() {
-    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
-      this.pendingKey = null;
-    });
     this.form.controls.accountId.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.form.controls.amount.updateValueAndValidity();
     });
@@ -142,7 +163,6 @@ export class TransactionsComponent {
 
   setMode(mode: Mode): void {
     this.mode.set(mode);
-    this.pendingKey = null;
     const destination = this.form.controls.destinationAccountNumber;
     destination.setValidators(
       mode === 'transfer' ? [Validators.required, Validators.pattern(ACCOUNT_NUMBER_PATTERN)] : [],
@@ -160,51 +180,74 @@ export class TransactionsComponent {
     return this.accounts().find((a) => a.accountId === id)?.balance ?? null;
   }
 
+  accountNumber(accountId: number): string {
+    return this.accounts().find((a) => a.accountId === accountId)?.accountNumber ?? '';
+  }
+
   submit(): void {
-    if (this.form.invalid || this.submitting()) {
+    if (this.form.invalid || this.submitting() || this.pending.current()) {
       return;
     }
-    const key = this.pendingKey ?? crypto.randomUUID();
-    this.pendingKey = key;
-
     const raw = this.form.getRawValue();
-    const sourceId = Number(raw.accountId);
-    const money: MoneyMovementRequest = { amount: raw.amount, narration: raw.narration || undefined };
-    const request$ = this.dispatch(sourceId, raw.destinationAccountNumber, money, key);
+    this.send({
+      key: crypto.randomUUID(),
+      mode: this.mode(),
+      accountId: Number(raw.accountId),
+      destinationAccountNumber: raw.destinationAccountNumber,
+      amount: raw.amount,
+      narration: raw.narration || undefined,
+    });
+  }
 
+  /** Saves the payment before sending it, so a reload while it is in flight keeps the key. */
+  send(payment: Payment): void {
+    const customerId = this.tokens.customerId();
+    if (customerId === null || this.submitting()) {
+      return;
+    }
+    this.pending.save(customerId, payment);
     this.submitting.set(true);
-    request$.pipe(finalize(() => this.submitting.set(false))).subscribe({
+    this.dispatch(payment).pipe(finalize(() => this.submitting.set(false))).subscribe({
       next: (result) => {
-        this.pendingKey = null;
+        this.pending.clear(customerId, payment.key);
         const balance = 'sourceBalance' in result ? result.sourceBalance : result.resultingBalance;
-        this.toast.success(`${LABELS[this.mode()]} recorded. Balance: ${formatMoney(balance)}`);
-        this.form.patchValue({ amount: '', narration: '' });
-        this.form.controls.amount.markAsUntouched();
+        this.toast.success(`${LABELS[payment.mode]} recorded. Balance: ${formatMoney(balance)}`);
+        this.resetAmount();
         this.refresh$.next();
       },
       error: (err: unknown) => {
         if (!isUnknownOutcome(err)) {
-          this.pendingKey = null;
+          this.pending.clear(customerId, payment.key);
         }
       },
     });
   }
 
-  private dispatch(
-    sourceId: number,
-    destinationNumber: string,
-    money: MoneyMovementRequest,
-    key: string,
-  ): Observable<TransactionResponse | TransferResponse> {
-    if (this.mode() === 'deposit') {
-      return this.txService.deposit(sourceId, money, key);
+  discard(payment: Payment): void {
+    const customerId = this.tokens.customerId();
+    if (customerId !== null) {
+      this.pending.clear(customerId, payment.key);
     }
-    if (this.mode() === 'withdraw') {
-      return this.txService.withdraw(sourceId, money, key);
+    this.resetAmount();
+    this.refresh$.next();
+  }
+
+  private resetAmount(): void {
+    this.form.patchValue({ amount: '', narration: '' });
+    this.form.controls.amount.markAsUntouched();
+  }
+
+  private dispatch(p: Payment): Observable<TransactionResponse | TransferResponse> {
+    const money: MoneyMovementRequest = { amount: p.amount, narration: p.narration };
+    if (p.mode === 'deposit') {
+      return this.txService.deposit(p.accountId, money, p.key);
+    }
+    if (p.mode === 'withdraw') {
+      return this.txService.withdraw(p.accountId, money, p.key);
     }
     return this.txService.transfer(
-      { sourceAccountId: sourceId, destinationAccountNumber: destinationNumber, ...money },
-      key,
+      { sourceAccountId: p.accountId, destinationAccountNumber: p.destinationAccountNumber, ...money },
+      p.key,
     );
   }
 }

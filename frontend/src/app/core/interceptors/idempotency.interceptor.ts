@@ -27,9 +27,13 @@ export const idempotencyInterceptor: HttpInterceptorFn = (req, next) => {
 };
 
 /**
- * True when the outcome of a request is unknown (no response, or a 5xx after the server may
- * have acted). Keep the key and retry with it. A 4xx means the server rejected the request.
+ * True when the outcome of a request is unknown: no response, an unreadable one, or a 5xx after
+ * the server may have acted. Keep the key and retry with it. A 4xx means the server rejected the
+ * request, except 401, 408 and 429, which say nothing about an earlier attempt with the same key.
  */
 export function isUnknownOutcome(err: unknown): boolean {
-  return err instanceof HttpErrorResponse && (err.status === 0 || err.status >= 500);
+  return (
+    err instanceof HttpErrorResponse &&
+    (err.status < 400 || err.status >= 500 || [401, 408, 429].includes(err.status))
+  );
 }
