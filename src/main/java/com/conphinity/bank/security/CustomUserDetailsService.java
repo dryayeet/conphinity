@@ -23,9 +23,12 @@ public class CustomUserDetailsService implements UserDetailsService {
         this.customerRepository = customerRepository;
     }
 
-    /** Used by AuthenticationManager during login. The generic message avoids account enumeration. */
+    /**
+     * Used by AuthenticationManager during login. The generic message avoids account enumeration.
+     * Not @Transactional: throwing from here would mark the login transaction rollback-only, which
+     * turned an unknown email into a 500 and lost the audit row.
+     */
     @Override
-    @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));

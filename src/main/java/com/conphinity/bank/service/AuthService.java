@@ -6,7 +6,6 @@ import com.conphinity.bank.dto.auth.RegisterRequest;
 import com.conphinity.bank.dto.auth.RegisterResponse;
 import com.conphinity.bank.dto.auth.UserMeResponse;
 import com.conphinity.bank.exception.DuplicateResourceException;
-import com.conphinity.bank.exception.LockedAccountException;
 import com.conphinity.bank.model.entity.Customer;
 import com.conphinity.bank.model.entity.User;
 import com.conphinity.bank.model.enums.Role;
@@ -114,20 +113,22 @@ public class AuthService {
 
     /**
      * Five consecutive failed passwords start a 15-minute lockout. While it lasts, even the correct
-     * password is refused with 423, and the password is not checked. The noRollbackFor list keeps
-     * the failure counter and the audit row when the request is rejected.
+     * password is refused. The caller always gets the same 401, so a locked account cannot be told
+     * apart from a wrong password or an unknown email. The audit row records the real reason.
+     * noRollbackFor keeps the failure counter and the audit row when the request is rejected.
      */
-    @Transactional(noRollbackFor = {BadCredentialsException.class, LockedAccountException.class})
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse login(LoginRequest request, String ipAddress) {
         String email = normalizeEmail(request.email());
         Instant now = clock.instant();
-        Optional<User> found = userRepository.findByEmail(email);
+        Optional<User> found = userRepository.findByEmailForUpdate(email);
 
         if (found.isPresent() && found.get().isLockedAt(now)) {
             auditLogService.record(found.get().getUserId(), LOGIN_FAILED, "USER",
                     String.valueOf(found.get().getUserId()), ipAddress, REASON_LOCKED);
-            throw new LockedAccountException(
-                    "Too many failed attempts. Try again in " + lockoutDuration.toMinutes() + " minutes.");
+            // Spend the same time as a real check, so response time does not reveal the lockout.
+            passwordEncoder.matches(request.password(), found.get().getPasswordHash());
+            throw new BadCredentialsException(INVALID_CREDENTIALS);
         }
 
         Authentication authentication;

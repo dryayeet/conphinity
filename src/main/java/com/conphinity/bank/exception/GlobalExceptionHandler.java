@@ -99,11 +99,6 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
-    @ExceptionHandler(LockedAccountException.class)
-    public ResponseEntity<ApiErrorResponse> handleLocked(LockedAccountException ex) {
-        return build(HttpStatus.LOCKED, ex.getMessage());
-    }
-
     private ResponseEntity<ApiErrorResponse> build(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(
                 ApiErrorResponse.of(status.value(), status.getReasonPhrase(), message));
