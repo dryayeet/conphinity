@@ -1,6 +1,5 @@
 package com.conphinity.bank.service;
 
-import com.conphinity.bank.config.BankTime;
 import com.conphinity.bank.dto.report.MonthlyInterestReportDto;
 import com.conphinity.bank.dto.report.TopAccountVolumeDto;
 import com.conphinity.bank.model.enums.AccountType;
@@ -9,20 +8,19 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.YearMonth;
 import java.util.List;
 
 /**
- * Admin reports. Native parameterised SQL. Monthly periods are calendar months in Asia/Kolkata,
- * so a credit at 00:30 IST on the 1st lands in that month, not the previous one.
+ * Admin reports. Native parameterised SQL. Interest is reported under the month it was earned,
+ * taken from the ledger key INT_YYYY_MM_ACC_<id>, not the month the credit was posted.
  */
 @Service
 public class ReportService {
 
     private static final String MONTHLY_INTEREST_SQL = """
-            SELECT TO_CHAR(DATE_TRUNC('month', t.created_at AT TIME ZONE :zone), 'YYYY-MM') AS interest_month,
+            SELECT REPLACE(SUBSTRING(t.idempotency_key FROM 5 FOR 7), '_', '-') AS interest_month,
                    a.account_number,
                    c.full_name AS customer_name,
                    a.interest_rate,
@@ -32,8 +30,8 @@ public class ReportService {
             JOIN accounts a ON a.account_id = t.account_id
             JOIN customers c ON c.customer_id = a.customer_id
             WHERE t.transaction_type = 'INTEREST_CREDIT'
-              AND (CAST(:fromTs AS TIMESTAMPTZ) IS NULL OR t.created_at >= CAST(:fromTs AS TIMESTAMPTZ))
-              AND (CAST(:toTs AS TIMESTAMPTZ) IS NULL OR t.created_at < CAST(:toTs AS TIMESTAMPTZ))
+              AND (CAST(:month AS TEXT) IS NULL
+                   OR REPLACE(SUBSTRING(t.idempotency_key FROM 5 FOR 7), '_', '-') = CAST(:month AS TEXT))
             GROUP BY 1, 2, 3, 4
             ORDER BY 1, 2
             """;
@@ -68,11 +66,7 @@ public class ReportService {
     @Transactional(readOnly = true)
     public List<MonthlyInterestReportDto> monthlyInterest(YearMonth month) {
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("zone", BankTime.ZONE.getId())
-                .addValue("fromTs", month == null ? null : Timestamp.from(month.atDay(1).atStartOfDay(BankTime.ZONE).toInstant()),
-                        Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("toTs", month == null ? null : Timestamp.from(month.plusMonths(1).atDay(1).atStartOfDay(BankTime.ZONE).toInstant()),
-                        Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("month", month == null ? null : month.toString(), Types.VARCHAR);
         return jdbc.query(MONTHLY_INTEREST_SQL, params, (rs, rowNum) -> new MonthlyInterestReportDto(
                 rs.getString("interest_month"),
                 rs.getString("account_number"),

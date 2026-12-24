@@ -7,5 +7,6 @@ public record InterestRunResponse(
         String billingMonth,
         int accountsProcessed,
         BigDecimal totalInterestCredited,
-        int skippedAlreadyProcessed) {
+        int skippedAlreadyProcessed,
+        int accountsFailed) {
 }

@@ -72,7 +72,7 @@ public class AdminController {
                                                   @AuthenticationPrincipal UserPrincipal principal,
                                                   HttpServletRequest http) {
         YearMonth month = request == null || request.billingMonth() == null
-                ? YearMonth.now(BankTime.ZONE)
+                ? YearMonth.now(BankTime.ZONE).minusMonths(1)
                 : YearMonth.parse(request.billingMonth());
         return interestService.runForMonth(month, principal.getUserId(), http.getRemoteAddr());
     }

@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +43,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class InterestServiceTest {
+
+    private static final Instant NOV_END = Instant.parse("2025-11-30T18:30:00Z"); // midnight IST
 
     @Mock private AccountRepository accountRepository;
     @Mock private TransactionRepository transactionRepository;
@@ -79,6 +82,8 @@ class InterestServiceTest {
         when(accountRepository.findIdsByStatusAndType(AccountStatus.ACTIVE, AccountType.SAVINGS)).thenReturn(List.of(1L));
         when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
         when(transactionRepository.findByIdempotencyKey("INT_2025_11_ACC_1")).thenReturn(Optional.empty());
+        when(transactionRepository.balanceBefore(1L, NOV_END, Direction.CREDIT, Direction.DEBIT))
+                .thenReturn(new BigDecimal("1000.0000"));
         when(transactionRepository.saveAndFlush(any(Transaction.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -112,6 +117,8 @@ class InterestServiceTest {
         Account account = savings(1L, "0.0000");
         when(accountRepository.findIdsByStatusAndType(AccountStatus.ACTIVE, AccountType.SAVINGS)).thenReturn(List.of(1L));
         when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
+        when(transactionRepository.balanceBefore(1L, NOV_END, Direction.CREDIT, Direction.DEBIT))
+                .thenReturn(BigDecimal.ZERO);
 
         InterestRunResponse result = service.runForMonth(YearMonth.of(2025, 11), null, null);
 
@@ -121,8 +128,36 @@ class InterestServiceTest {
     }
 
     @Test
-    void futureBillingMonthIsRejected() {
-        assertThatThrownBy(() -> service.runForMonth(YearMonth.now(BankTime.ZONE).plusMonths(1), null, null))
+    void interestUsesTheMonthEndBalanceNotTodaysBalance() {
+        Account account = savings(1L, "9000.0000");
+        when(accountRepository.findIdsByStatusAndType(AccountStatus.ACTIVE, AccountType.SAVINGS)).thenReturn(List.of(1L));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
+        when(transactionRepository.balanceBefore(1L, NOV_END, Direction.CREDIT, Direction.DEBIT))
+                .thenReturn(new BigDecimal("1000.0000"));
+
+        InterestRunResponse result = service.runForMonth(YearMonth.of(2025, 11), null, null);
+
+        assertThat(result.totalInterestCredited()).isEqualByComparingTo("3.3333");
+    }
+
+    @Test
+    void oneFailingAccountIsCountedAndTheRestStillRun() {
+        Account account = savings(2L, "1000.0000");
+        when(accountRepository.findIdsByStatusAndType(AccountStatus.ACTIVE, AccountType.SAVINGS)).thenReturn(List.of(1L, 2L));
+        when(accountRepository.findByIdForUpdate(1L)).thenThrow(new IllegalStateException("broken"));
+        when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(account));
+        when(transactionRepository.balanceBefore(2L, NOV_END, Direction.CREDIT, Direction.DEBIT))
+                .thenReturn(new BigDecimal("1000.0000"));
+
+        InterestRunResponse result = service.runForMonth(YearMonth.of(2025, 11), null, null);
+
+        assertThat(result.accountsFailed()).isEqualTo(1);
+        assertThat(result.accountsProcessed()).isEqualTo(1);
+    }
+
+    @Test
+    void monthThatHasNotEndedIsRejected() {
+        assertThatThrownBy(() -> service.runForMonth(YearMonth.now(BankTime.ZONE), null, null))
                 .isInstanceOf(ResponseStatusException.class);
     }
 
