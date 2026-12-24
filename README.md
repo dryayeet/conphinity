@@ -2,6 +2,8 @@
 
 Spring Boot 3.4.5 (Java 21) backend, PostgreSQL 16, Angular 19 frontend.
 
+How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Layout
 - `src/main/java/com/conphinity/bank/` backend (config, security, model, dto, repository, service, job, controller, exception)
 - `src/main/resources/db/migration/` Flyway V1 to V6
