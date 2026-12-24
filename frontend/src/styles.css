@@ -19,7 +19,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .toasts { position: fixed; top: 1rem; right: 1rem; display: flex; flex-direction: column; gap: .5rem; z-index: 1000; }
 .toast { padding: .6rem .9rem; border-radius: 4px; color: #fff; text-align: left; }
 .toast.success { background: #2d6a4f; }
-.toast.error { background: #9d0208; }
+.toast.error { background: #9d0208; color: #fff; }
 .toast.info { background: #3a506b; }
 .badge { padding: .15rem .5rem; border-radius: 999px; font-size: .75rem; background: #e6e9ee; }
 .badge.active { background: #d8f3dc; }
