@@ -18,10 +18,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -98,8 +99,8 @@ public class StatementService {
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("accountId", accountId)
-                .addValue("fromTs", from == null ? null : Timestamp.from(from), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("toTs", toExclusive == null ? null : Timestamp.from(toExclusive), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("fromTs", utc(from), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("toTs", utc(toExclusive), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("limit", size)
                 .addValue("offset", (long) page * size);
 
@@ -115,6 +116,11 @@ public class StatementService {
                 total == null ? 0L : total,
                 entries,
                 BankTime.ZONE.getId());
+    }
+
+    /** The PostgreSQL driver accepts OffsetDateTime for TIMESTAMP_WITH_TIMEZONE, but not java.sql.Timestamp. */
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 
     private StatementEntryDto mapRow(ResultSet rs) throws SQLException {
