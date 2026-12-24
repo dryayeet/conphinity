@@ -31,10 +31,3 @@ Needs Java 21, Maven 3.9+, Node 20+, and PostgreSQL 16 with `psql` on the PATH. 
 ## Tests
 - `mvn -B clean verify` (the integration tests need Docker)
 - `cd frontend && npm test` (needs Chrome)
-
-## Where the code differs from the master document
-- Interest runs at 00:05 IST on the 1st for the previous month, on the month-end balance. Only months that have ended can be run.
-- The interest run response also has `accountsFailed`. The monthly report groups by billing month, not posting date.
-- Transfers take `destinationAccountNumber`, not `destinationAccountId`.
-- A locked login returns the same 401 as a wrong password.
-- Accounts open with a zero balance. `initialDeposit` is not supported.
