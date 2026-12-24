@@ -82,7 +82,7 @@ class TransactionServiceTest {
 
     @Test
     void transferToOwnAccountNumberIsRejected() {
-        when(accountRepository.findByAccountNumber("100000000001")).thenReturn(Optional.of(source));
+        when(accountRepository.findIdByAccountNumber("100000000001")).thenReturn(Optional.of(1L));
 
         assertThatThrownBy(() -> service.transfer(principal, "self-1",
                 new TransferRequest(1L, "100000000001", new BigDecimal("5.00"), null)))
@@ -92,7 +92,7 @@ class TransactionServiceTest {
     @Test
     void transferMovesMoneyAndWritesTwoLegsUnderOneReference() {
         source.credit(new BigDecimal("500.0000"));
-        when(accountRepository.findByAccountNumber("100000000002")).thenReturn(Optional.of(destination));
+        when(accountRepository.findIdByAccountNumber("100000000002")).thenReturn(Optional.of(2L));
         when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(source));
         when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(destination));
         when(transactionRepository.saveAndFlush(any(Transaction.class)))
@@ -124,7 +124,7 @@ class TransactionServiceTest {
                 TransactionType.TRANSFER_OUT, Direction.DEBIT, new BigDecimal("10.0000"), null);
         ReflectionTestUtils.setField(original, "transactionId", 99L);
 
-        when(accountRepository.findByAccountNumber("100000000002")).thenReturn(Optional.of(destination));
+        when(accountRepository.findIdByAccountNumber("100000000002")).thenReturn(Optional.of(2L));
         when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(source));
         when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(destination));
         when(transactionRepository.findByIdempotencyKey("42:transfer-replay_OUT")).thenReturn(Optional.of(original));
@@ -146,7 +146,7 @@ class TransactionServiceTest {
         Transaction original = new Transaction(UUID.randomUUID(), "42:transfer-conflict_OUT", source, destination,
                 TransactionType.TRANSFER_OUT, Direction.DEBIT, new BigDecimal("10.0000"), null);
 
-        when(accountRepository.findByAccountNumber("100000000002")).thenReturn(Optional.of(destination));
+        when(accountRepository.findIdByAccountNumber("100000000002")).thenReturn(Optional.of(2L));
         when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(source));
         when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(destination));
         when(transactionRepository.findByIdempotencyKey("42:transfer-conflict_OUT")).thenReturn(Optional.of(original));

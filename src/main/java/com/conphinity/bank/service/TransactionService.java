@@ -61,10 +61,9 @@ public class TransactionService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public TransferResponse transfer(UserPrincipal principal, String idempotencyKey, TransferRequest request) {
-        Account destinationLookup = accountRepository.findByAccountNumber(request.destinationAccountNumber())
+        Long destinationId = accountRepository.findIdByAccountNumber(request.destinationAccountNumber())
                 .orElseThrow(() -> new ResourceNotFoundException("Destination account not found"));
         Long sourceId = request.sourceAccountId();
-        Long destinationId = destinationLookup.getAccountId();
         if (sourceId.equals(destinationId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Source and destination accounts must differ");
         }

@@ -22,7 +22,12 @@ public interface AccountRepository extends JpaRepository<Account, Long>, JpaSpec
 
     boolean existsByAccountNumber(String accountNumber);
 
-    Optional<Account> findByAccountNumber(String accountNumber);
+    /**
+     * Id only. Loading the entity before locking it would leave a stale version in the session, and
+     * the lock would then fail with an optimistic locking error when another transfer got in between.
+     */
+    @Query("select a.accountId from Account a where a.accountNumber = :accountNumber")
+    Optional<Long> findIdByAccountNumber(@Param("accountNumber") String accountNumber);
 
     List<Account> findByCustomer_CustomerIdOrderByAccountIdAsc(Long customerId);
 
