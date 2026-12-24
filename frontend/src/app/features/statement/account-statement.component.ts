@@ -1,54 +1,63 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { DatePipe } from '@angular/common';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { BehaviorSubject, catchError, of, switchMap } from 'rxjs';
+import { BehaviorSubject, EMPTY, catchError, switchMap } from 'rxjs';
 import { AccountService } from '../../core/services/account.service';
 import { StatementQuery, StatementResponse } from '../../core/models/statement.model';
+import { LabelPipe, MoneyPipe, formatInZone } from '../../shared/format';
 
 @Component({
   selector: 'app-account-statement',
-  imports: [ReactiveFormsModule, DatePipe],
+  imports: [ReactiveFormsModule, LabelPipe, MoneyPipe],
   template: `
     <h1>Statement</h1>
 
-    @if (statement(); as s) {
-      <p class="note">{{ s.accountNumber }}. Current balance {{ s.currentBalance }}. Times shown in {{ s.timezone }}.</p>
+    <form [formGroup]="filters" (ngSubmit)="apply()" class="filters">
+      <label>From <input type="date" formControlName="from"></label>
+      <label>To <input type="date" formControlName="to"></label>
+      <button type="submit">Apply</button>
+    </form>
 
-      <form [formGroup]="filters" (ngSubmit)="apply()" class="filters">
-        <label>From (in {{ s.timezone }}) <input type="date" formControlName="from"></label>
-        <label>To <input type="date" formControlName="to"></label>
-        <button type="submit">Apply</button>
-      </form>
-
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Type</th><th>Direction</th><th>Amount</th><th>Narration</th><th>Running balance</th></tr>
-        </thead>
-        <tbody>
-          @for (e of s.entries; track e.transactionId) {
-            <tr>
-              <td>{{ e.createdAt | date: 'medium' : s.timezone }}</td>
-              <td>{{ e.transactionType }}</td>
-              <td>{{ e.direction }}</td>
-              <td class="num">{{ e.amount }}</td>
-              <td>{{ e.narration ?? '' }}</td>
-              <td class="num">{{ e.runningBalance }}</td>
-            </tr>
-          } @empty {
-            <tr><td colspan="6" class="note">No entries for this range.</td></tr>
-          }
-        </tbody>
-      </table>
-
-      <div class="pager">
-        <button type="button" (click)="page(-1)" [disabled]="s.page === 0">Previous</button>
-        <span>Page {{ s.page + 1 }} of {{ pageCount(s) }}</span>
-        <button type="button" (click)="page(1)" [disabled]="(s.page + 1) * s.size >= s.totalElements">Next</button>
+    @if (failed()) {
+      <div class="card" role="alert">
+        <p>The statement could not be loaded.</p>
+        <button type="button" (click)="retry()">Try again</button>
       </div>
     } @else {
-      <p>Loading statement…</p>
+      @if (statement(); as s) {
+        <section class="card">
+          <div class="statement-head">
+            <div><span class="note">Account</span><span class="mono">{{ s.accountNumber }}</span></div>
+            <div><span class="note">Current balance</span><strong>{{ s.currentBalance | money }}</strong></div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead>
+              <tr><th>Date ({{ s.timezone }})</th><th>Type</th><th>Narration</th><th class="num">Amount</th><th class="num">Balance</th></tr>
+            </thead>
+            <tbody>
+              @for (e of s.entries; track e.transactionId) {
+                <tr>
+                  <td>{{ formatInZone(e.createdAt, s.timezone) }}</td>
+                  <td>{{ e.transactionType | label }}</td>
+                  <td>{{ e.narration ?? '' }}</td>
+                  <td class="num" [class.credit]="e.direction === 'CREDIT'" [class.debit]="e.direction === 'DEBIT'">{{ e.direction === 'CREDIT' ? '+' : '−' }}{{ e.amount | money }}</td>
+                  <td class="num">{{ e.runningBalance | money }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="note">No entries for this range.</td></tr>
+              }
+            </tbody>
+          </table></div>
+          <div class="pager">
+            <button type="button" class="secondary" (click)="page(-1)" [disabled]="s.page === 0">Previous</button>
+            <span>Page {{ s.page + 1 }} of {{ pageCount(s) }}</span>
+            <button type="button" class="secondary" (click)="page(1)" [disabled]="(s.page + 1) * s.size >= s.totalElements">Next</button>
+          </div>
+        </section>
+      } @else {
+        <p class="note" role="status">Loading statement…</p>
+      }
     }
   `,
 })
@@ -60,12 +69,32 @@ export class AccountStatementComponent {
 
   readonly filters = this.fb.nonNullable.group({ from: [''], to: [''] });
 
-  readonly statement = toSignal<StatementResponse | null>(
-    this.query$.pipe(
-      switchMap((query) => this.accounts.getStatement(this.accountId, query).pipe(catchError(() => of(null)))),
-    ),
-    { initialValue: null },
-  );
+  readonly formatInZone = formatInZone;
+  readonly statement = signal<StatementResponse | null>(null);
+  readonly failed = signal(false);
+
+  constructor() {
+    this.query$
+      .pipe(
+        switchMap((query) =>
+          this.accounts.getStatement(this.accountId, query).pipe(
+            catchError(() => {
+              this.failed.set(true);
+              return EMPTY;
+            }),
+          ),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((statement) => {
+        this.failed.set(false);
+        this.statement.set(statement);
+      });
+  }
+
+  retry(): void {
+    this.query$.next(this.query$.value);
+  }
 
   apply(): void {
     const { from, to } = this.filters.getRawValue();

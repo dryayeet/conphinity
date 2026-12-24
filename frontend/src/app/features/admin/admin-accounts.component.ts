@@ -1,9 +1,12 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AccountStatus, AdminAccount, AdminCustomer } from '../../core/models/account.model';
 import { AdminService } from '../../core/services/admin.service';
 import { ToastService } from '../../core/services/toast.service';
+import { LabelPipe, MoneyPipe } from '../../shared/format';
+import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 
 interface PendingAction {
@@ -15,31 +18,28 @@ interface PendingAction {
 
 @Component({
   selector: 'app-admin-accounts',
-  imports: [FormsModule, StatusBadgeComponent],
+  imports: [FormsModule, RouterLink, LabelPipe, MoneyPipe, StatusBadgeComponent, ConfirmModalComponent],
   template: `
     <h1>Admin: accounts</h1>
 
     @if (pending(); as p) {
-      <section class="card confirm">
-        <p><strong>{{ p.label }}</strong> account {{ p.account.accountNumber }} ({{ p.account.customerName }})?</p>
+      <app-confirm-modal [heading]="p.label + ' account?'" [confirmLabel]="p.label" [danger]="p.target === 'CLOSED'"
+                         [busy]="busy()" (confirmed)="confirm()" (cancelled)="cancel()">
+        <p>{{ p.account.accountNumber }}, {{ p.account.customerName }}</p>
         @if (p.target === 'CLOSED') {
           <p class="note">Closing needs a zero balance, and a closed account cannot be reopened.</p>
         }
         <label>Reason (optional, stored in the audit log)
           <input [ngModel]="p.reason" (ngModelChange)="setReason($event)" maxlength="255">
         </label>
-        <div class="actions">
-          <button type="button" (click)="cancel()">Cancel</button>
-          <button type="button" class="danger" [disabled]="busy()" (click)="confirm()">Confirm {{ p.label.toLowerCase() }}</button>
-        </div>
-      </section>
+      </app-confirm-modal>
     }
 
     <section class="card">
       <h2>Customers</h2>
       <input class="search" placeholder="Search by name or email"
              [ngModel]="customerSearch()" (ngModelChange)="customerSearch.set($event)">
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Accounts</th></tr></thead>
         <tbody>
           @for (c of filteredCustomers(); track c.customerId) {
@@ -53,7 +53,7 @@ interface PendingAction {
             <tr><td colspan="4" class="note">No customers match.</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
     </section>
 
     <section class="card">
@@ -78,7 +78,7 @@ interface PendingAction {
           <input [ngModel]="accountSearch()" (ngModelChange)="accountSearch.set($event)">
         </label>
       </div>
-      <table>
+      <div class="table-wrap"><table>
         <thead>
           <tr><th>Number</th><th>Customer</th><th>Type</th><th>Status</th><th class="num">Balance</th><th>Actions</th></tr>
         </thead>
@@ -87,12 +87,13 @@ interface PendingAction {
             <tr>
               <td class="mono">{{ a.accountNumber }}</td>
               <td>{{ a.customerName }}</td>
-              <td>{{ a.accountType }}</td>
+              <td>{{ a.accountType | label }}</td>
               <td><app-status-badge [status]="a.status" /></td>
-              <td class="num">{{ a.balance }}</td>
+              <td class="num">{{ a.balance | money }}</td>
               <td class="row-actions">
-                @if (a.status === 'ACTIVE') { <button type="button" (click)="ask(a, 'FROZEN', 'Freeze')">Freeze</button> }
-                @if (a.status === 'FROZEN') { <button type="button" (click)="ask(a, 'ACTIVE', 'Unfreeze')">Unfreeze</button> }
+                <a [routerLink]="['/accounts', a.accountId, 'statement']">Statement</a>
+                @if (a.status === 'ACTIVE') { <button type="button" class="secondary" (click)="ask(a, 'FROZEN', 'Freeze')">Freeze</button> }
+                @if (a.status === 'FROZEN') { <button type="button" class="secondary" (click)="ask(a, 'ACTIVE', 'Unfreeze')">Unfreeze</button> }
                 @if (a.status !== 'CLOSED') { <button type="button" class="danger" (click)="ask(a, 'CLOSED', 'Close')">Close</button> }
               </td>
             </tr>
@@ -100,7 +101,7 @@ interface PendingAction {
             <tr><td colspan="6" class="note">No accounts match.</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
     </section>
   `,
 })

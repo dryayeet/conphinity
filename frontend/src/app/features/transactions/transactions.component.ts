@@ -8,6 +8,7 @@ import { TransactionService } from '../../core/services/transaction.service';
 import { ToastService } from '../../core/services/toast.service';
 import { isUnknownOutcome } from '../../core/interceptors/idempotency.interceptor';
 import { MoneyMovementRequest, TransactionResponse, TransferResponse } from '../../core/models/transaction.model';
+import { LabelPipe, MoneyPipe, formatMoney } from '../../shared/format';
 import { amountWithinBalance } from '../../shared/validators/balance.validator';
 
 type Mode = 'deposit' | 'withdraw' | 'transfer';
@@ -18,14 +19,21 @@ const LABELS: Record<Mode, string> = { deposit: 'Deposit', withdraw: 'Withdrawal
 
 @Component({
   selector: 'app-transactions',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, LabelPipe, MoneyPipe],
   template: `
     <h1>Transactions</h1>
 
-    @if (accounts().length === 0) {
+    @if (failed()) {
+      <div class="card" role="alert">
+        <p>Your accounts could not be loaded.</p>
+        <button type="button" (click)="refresh$.next()">Try again</button>
+      </div>
+    } @else if (!profile()) {
+      <p class="note" role="status">Loading your accounts…</p>
+    } @else if (accounts().length === 0) {
       <p class="note">Open an account on the dashboard first.</p>
     } @else {
-      <section class="card">
+      <section class="card narrow">
         <div class="tabs">
           <button type="button" [class.active]="mode() === 'deposit'" (click)="setMode('deposit')">Deposit</button>
           <button type="button" [class.active]="mode() === 'withdraw'" (click)="setMode('withdraw')">Withdraw</button>
@@ -37,7 +45,7 @@ const LABELS: Record<Mode, string> = { deposit: 'Deposit', withdraw: 'Withdrawal
             <select formControlName="accountId">
               <option value="" disabled>Select an account</option>
               @for (a of accounts(); track a.accountId) {
-                <option [value]="a.accountId">{{ a.accountNumber }} ({{ a.accountType }}, balance {{ a.balance }})</option>
+                <option [value]="a.accountId">{{ a.accountNumber }} ({{ a.accountType | label }}, balance {{ a.balance | money }})</option>
               }
             </select>
           </label>
@@ -82,17 +90,25 @@ export class TransactionsComponent {
   private readonly accountService = inject(AccountService);
   private readonly txService = inject(TransactionService);
   private readonly toast = inject(ToastService);
-  private readonly refresh$ = new BehaviorSubject<void>(undefined);
+  readonly refresh$ = new BehaviorSubject<void>(undefined);
 
   readonly labels = LABELS;
+
+  readonly failed = signal(false);
 
   readonly profile = toSignal(
     this.refresh$.pipe(
       switchMap(() => {
+        this.failed.set(false);
         const customerId = this.tokens.customerId();
         return customerId === null
           ? of(null)
-          : this.accountService.getCustomer(customerId).pipe(catchError(() => of(null)));
+          : this.accountService.getCustomer(customerId).pipe(
+              catchError(() => {
+                this.failed.set(true);
+                return of(null);
+              }),
+            );
       }),
     ),
     { initialValue: null },
@@ -161,7 +177,7 @@ export class TransactionsComponent {
       next: (result) => {
         this.pendingKey = null;
         const balance = 'sourceBalance' in result ? result.sourceBalance : result.resultingBalance;
-        this.toast.success(`${LABELS[this.mode()]} recorded. Balance: ${balance}`);
+        this.toast.success(`${LABELS[this.mode()]} recorded. Balance: ${formatMoney(balance)}`);
         this.form.patchValue({ amount: '', narration: '' });
         this.form.controls.amount.markAsUntouched();
         this.refresh$.next();

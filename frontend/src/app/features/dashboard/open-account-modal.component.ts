@@ -8,10 +8,11 @@ import { isUnknownOutcome } from '../../core/interceptors/idempotency.intercepto
 
 @Component({
   selector: 'app-open-account-modal',
+  host: { '(document:keydown.escape)': 'cancelled.emit()' },
   imports: [ReactiveFormsModule],
   template: `
     <div class="overlay">
-      <section class="card modal">
+      <section class="card modal" role="dialog" aria-modal="true" aria-label="Open an account">
         <h2>Open an account</h2>
         <form [formGroup]="form" (ngSubmit)="submit()">
           <label>Account type
@@ -22,7 +23,7 @@ import { isUnknownOutcome } from '../../core/interceptors/idempotency.intercepto
           </label>
           <p class="note">The account opens with a zero balance. Add money from Transactions.</p>
           <div class="actions">
-            <button type="button" (click)="cancelled.emit()">Cancel</button>
+            <button type="button" class="secondary" (click)="cancelled.emit()">Cancel</button>
             <button type="submit" [disabled]="form.invalid || submitting()">Open account</button>
           </div>
         </form>

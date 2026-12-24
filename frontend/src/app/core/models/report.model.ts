@@ -5,6 +5,7 @@ export interface InterestRunResponse {
   accountsProcessed: number;
   totalInterestCredited: string;
   skippedAlreadyProcessed: number;
+  accountsFailed: number;
 }
 
 export interface MonthlyInterestRow {

@@ -4,22 +4,23 @@ import { finalize } from 'rxjs';
 import { InterestRunResponse, MonthlyInterestRow, TopAccountRow } from '../../core/models/report.model';
 import { AdminService } from '../../core/services/admin.service';
 import { ToastService } from '../../core/services/toast.service';
+import { LabelPipe, MoneyPipe } from '../../shared/format';
+import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
 
-/** Current calendar month in Asia/Kolkata, as YYYY-MM. */
-export function currentMonthIst(now: Date = new Date()): string {
+/** Last calendar month in Asia/Kolkata, as YYYY-MM. Interest runs only for months that have ended. */
+export function lastMonthIst(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
     month: '2-digit',
   }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
-  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
-  return `${year}-${month}`;
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return new Date(Date.UTC(part('year'), part('month') - 2)).toISOString().slice(0, 7);
 }
 
 @Component({
   selector: 'app-admin-reports',
-  imports: [FormsModule],
+  imports: [FormsModule, LabelPipe, MoneyPipe, ConfirmModalComponent],
   template: `
     <h1>Admin: reports</h1>
     <p class="note">Monthly periods are calendar months in Asia/Kolkata (IST).</p>
@@ -28,18 +29,25 @@ export function currentMonthIst(now: Date = new Date()): string {
       <h2>Monthly interest run</h2>
       <div class="filters">
         <label>Billing month
-          <input type="month" [ngModel]="billingMonth()" (ngModelChange)="billingMonth.set($event)">
+          <input type="month" [max]="lastMonth" [ngModel]="billingMonth()" (ngModelChange)="billingMonth.set($event)">
         </label>
-        <button type="button" [disabled]="running()" (click)="runJob()">Run interest job</button>
+        <button type="button" [disabled]="running() || !billingMonth()" (click)="confirming.set(true)">Run interest job</button>
       </div>
-      <p class="note">Each account is credited at most once per month. Running the job again for the same month skips accounts already credited.</p>
+      <p class="note">Pays interest on each account's balance at the end of the month, at most once per month. Running the job again for the same month skips accounts already credited.</p>
+      @if (confirming()) {
+        <app-confirm-modal heading="Run interest job?" confirmLabel="Run and credit accounts"
+                           [busy]="running()" (confirmed)="runJob()" (cancelled)="confirming.set(false)">
+          <p>This credits interest for {{ billingMonth() }} to every active savings account. Posted credits cannot be edited or deleted.</p>
+        </app-confirm-modal>
+      }
       @if (lastRun(); as r) {
         <dl class="summary">
           <dt>Run ID</dt><dd class="mono">{{ r.runId }}</dd>
           <dt>Billing month</dt><dd>{{ r.billingMonth }}</dd>
           <dt>Accounts credited</dt><dd>{{ r.accountsProcessed }}</dd>
-          <dt>Total interest credited</dt><dd class="num">{{ r.totalInterestCredited }}</dd>
+          <dt>Total interest credited</dt><dd>{{ r.totalInterestCredited | money }}</dd>
           <dt>Skipped (already processed)</dt><dd>{{ r.skippedAlreadyProcessed }}</dd>
+          <dt>Failed (see server log)</dt><dd>{{ r.accountsFailed }}</dd>
         </dl>
       }
     </section>
@@ -51,7 +59,7 @@ export function currentMonthIst(now: Date = new Date()): string {
           <input type="month" [ngModel]="reportMonth()" (ngModelChange)="reportMonth.set($event); loadMonthly()">
         </label>
       </div>
-      <table>
+      <div class="table-wrap"><table>
         <thead>
           <tr><th>Month (IST)</th><th>Account</th><th>Customer</th><th class="num">Rate %</th><th class="num">Interest credited</th><th class="num">Credits</th></tr>
         </thead>
@@ -62,14 +70,14 @@ export function currentMonthIst(now: Date = new Date()): string {
               <td class="mono">{{ row.accountNumber }}</td>
               <td>{{ row.customerName }}</td>
               <td class="num">{{ row.interestRate }}</td>
-              <td class="num">{{ row.totalInterestCredited }}</td>
+              <td class="num">{{ row.totalInterestCredited | money }}</td>
               <td class="num">{{ row.creditEvents }}</td>
             </tr>
           } @empty {
             <tr><td colspan="6" class="note">No interest credits for this period.</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
     </section>
 
     <section class="card">
@@ -79,7 +87,7 @@ export function currentMonthIst(now: Date = new Date()): string {
           <input type="number" min="1" max="100" [ngModel]="topN()" (ngModelChange)="topN.set($event); loadTop()">
         </label>
       </div>
-      <table>
+      <div class="table-wrap"><table>
         <thead>
           <tr><th>Rank</th><th>Account</th><th>Customer</th><th>Type</th><th class="num">Transactions</th><th class="num">Volume</th></tr>
         </thead>
@@ -89,15 +97,15 @@ export function currentMonthIst(now: Date = new Date()): string {
               <td>{{ row.volumeRank }}</td>
               <td class="mono">{{ row.accountNumber }}</td>
               <td>{{ row.customerName }}</td>
-              <td>{{ row.accountType }}</td>
+              <td>{{ row.accountType | label }}</td>
               <td class="num">{{ row.transactionCount }}</td>
-              <td class="num">{{ row.totalVolume }}</td>
+              <td class="num">{{ row.totalVolume | money }}</td>
             </tr>
           } @empty {
             <tr><td colspan="6" class="note">No transactions yet.</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
     </section>
   `,
 })
@@ -105,8 +113,10 @@ export class AdminReportsComponent implements OnInit {
   private readonly admin = inject(AdminService);
   private readonly toast = inject(ToastService);
 
-  readonly billingMonth = signal(currentMonthIst());
+  readonly lastMonth = lastMonthIst();
+  readonly billingMonth = signal(this.lastMonth);
   readonly running = signal(false);
+  readonly confirming = signal(false);
   readonly lastRun = signal<InterestRunResponse | null>(null);
 
   readonly reportMonth = signal('');
@@ -127,7 +137,7 @@ export class AdminReportsComponent implements OnInit {
     this.running.set(true);
     this.admin
       .runInterestJob(this.billingMonth())
-      .pipe(finalize(() => this.running.set(false)))
+      .pipe(finalize(() => { this.running.set(false); this.confirming.set(false); }))
       .subscribe({
         next: (result) => {
           this.lastRun.set(result);

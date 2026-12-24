@@ -5,11 +5,12 @@ import { BehaviorSubject, catchError, of, switchMap } from 'rxjs';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { AccountService } from '../../core/services/account.service';
 import { TokenStore } from '../../core/services/token-store.service';
+import { LabelPipe, MoneyPipe } from '../../shared/format';
 import { OpenAccountModalComponent } from './open-account-modal.component';
 
 @Component({
   selector: 'app-customer-dashboard',
-  imports: [RouterLink, StatusBadgeComponent, OpenAccountModalComponent],
+  imports: [RouterLink, LabelPipe, MoneyPipe, StatusBadgeComponent, OpenAccountModalComponent],
   template: `
     <h1>Dashboard</h1>
     @if (profile(); as p) {
@@ -19,11 +20,11 @@ import { OpenAccountModalComponent } from './open-account-modal.component';
         @for (a of p.accounts; track a.accountId) {
           <article class="card account">
             <header>
-              <strong>{{ a.accountType }}</strong>
+              <strong>{{ a.accountType | label }}</strong>
               <app-status-badge [status]="a.status" />
             </header>
             <p class="number">{{ a.accountNumber }}</p>
-            <p class="balance">{{ a.balance }}</p>
+            <p class="balance">{{ a.balance | money }}</p>
             <p class="note">Interest {{ a.interestRate }}% a year</p>
             <a [routerLink]="['/accounts', a.accountId, 'statement']">Statement</a>
           </article>
@@ -37,25 +38,38 @@ import { OpenAccountModalComponent } from './open-account-modal.component';
       @if (modalOpen()) {
         <app-open-account-modal (opened)="onOpened()" (cancelled)="modalOpen.set(false)" />
       }
+    } @else if (failed()) {
+      <div class="card" role="alert">
+        <p>Your accounts could not be loaded.</p>
+        <button type="button" (click)="refresh$.next()">Try again</button>
+      </div>
     } @else {
-      <p>Loading your accounts…</p>
+      <p class="note" role="status">Loading your accounts…</p>
     }
   `,
 })
 export class CustomerDashboardComponent {
   private readonly accountService = inject(AccountService);
   private readonly tokens = inject(TokenStore);
-  private readonly refresh$ = new BehaviorSubject<void>(undefined);
+  readonly refresh$ = new BehaviorSubject<void>(undefined);
 
   readonly modalOpen = signal(false);
+
+  readonly failed = signal(false);
 
   readonly profile = toSignal(
     this.refresh$.pipe(
       switchMap(() => {
+        this.failed.set(false);
         const customerId = this.tokens.customerId();
         return customerId === null
           ? of(null)
-          : this.accountService.getCustomer(customerId).pipe(catchError(() => of(null)));
+          : this.accountService.getCustomer(customerId).pipe(
+              catchError(() => {
+                this.failed.set(true);
+                return of(null);
+              }),
+            );
       }),
     ),
     { initialValue: null },
