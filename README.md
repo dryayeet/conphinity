@@ -4,6 +4,21 @@ Spring Boot 3.4.5 (Java 21) backend, PostgreSQL 16, Angular 19 frontend.
 
 How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). Demo data and run order: [DEMO.md](DEMO.md).
 
+## Screenshots
+The names and accounts are demo data.
+
+| Dashboard | Transfer |
+|---|---|
+| ![Customer dashboard with account cards](docs/screenshots/dashboard.png) | ![Transfer form](docs/screenshots/transfer.png) |
+
+| Statement for one month | Payment with a lost reply |
+|---|---|
+| ![Statement with running balance](docs/screenshots/statement.png) | ![Card offering a safe retry of an unconfirmed payment](docs/screenshots/unconfirmed-payment.png) |
+
+| Admin: accounts | Admin: reports |
+|---|---|
+| ![Admin list of customers and accounts](docs/screenshots/admin-accounts.png) | ![Interest run and reports](docs/screenshots/admin-reports.png) |
+
 ## Layout
 - `src/main/java/com/conphinity/bank/` backend (config, security, model, dto, repository, service, job, controller, exception)
 - `src/main/resources/db/migration/` Flyway V1 to V6
