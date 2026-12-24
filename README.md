@@ -2,7 +2,7 @@
 
 Spring Boot 3.4.5 (Java 21) backend, PostgreSQL 16, Angular 19 frontend.
 
-How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md). Demo data and run order: [DEMO.md](DEMO.md).
 
 ## Layout
 - `src/main/java/com/conphinity/bank/` backend (config, security, model, dto, repository, service, job, controller, exception)
